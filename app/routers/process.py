@@ -5,6 +5,7 @@ import uuid
 import shutil
 import subprocess
 from typing import Literal, Optional
+import os
 from app.latex_generator import IRDPLaTeXGenerator, WordDocumentParser, DissertationMetadata
 
 
@@ -14,9 +15,12 @@ router = APIRouter(tags=["process"])
 def _compile_latex_to_pdf(working_dir: Path, tex_filename: str) -> Path:
     tex_path = working_dir / tex_filename
     try:
-        # Run pdflatex twice to resolve references; ignore output
-        subprocess.run(["pdflatex", "-interaction=nonstopmode", tex_filename], cwd=working_dir, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        subprocess.run(["pdflatex", "-interaction=nonstopmode", tex_filename], cwd=working_dir, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        # Prefer tectonic (self-contained). Fallback to pdflatex if tectonic not available.
+        if shutil.which("tectonic") is not None:
+            subprocess.run(["tectonic", tex_filename], cwd=working_dir, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        else:
+            subprocess.run(["pdflatex", "-interaction=nonstopmode", tex_filename], cwd=working_dir, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run(["pdflatex", "-interaction=nonstopmode", tex_filename], cwd=working_dir, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except Exception as exc:
         raise RuntimeError(f"LaTeX compilation failed: {exc}")
     pdf_path = tex_path.with_suffix(".pdf")
@@ -28,7 +32,8 @@ def _compile_latex_to_pdf(working_dir: Path, tex_filename: str) -> Path:
 @router.post("/upload", status_code=status.HTTP_201_CREATED)
 async def upload_and_process(
     file: UploadFile = File(...),
-    output: Literal["pdf", "tex"] = Query("pdf", description="Desired output format")
+    output: Literal["pdf", "tex"] = Query("pdf", description="Desired output format"),
+    mode: Literal["deterministic", "assist"] = Query("deterministic", description="Processing mode")
 ):
     """Upload a .docx/.doc and synchronously generate processed output (PDF or TEX).
 
@@ -52,19 +57,45 @@ async def upload_and_process(
     with open(src_path, "wb") as dst:
         shutil.copyfileobj(file.file, dst)
 
-    # Parse Word and generate LaTeX
+    # Parse Word and generate LaTeX (deterministic core)
     try:
-        parser = WordDocumentParser(str(src_path))
-        metadata = parser.extract_metadata()
-        chapters = parser.extract_chapters()
+        # Prefer pandoc for robust conversion if available
+        latex_content = None
+        if shutil.which("pandoc") is not None:
+            # Use Pandoc to convert docx->tex with sensible defaults
+            tex_path = output_dir / "dissertation.tex"
+            try:
+                subprocess.run([
+                    "pandoc", str(src_path),
+                    "--from=docx",
+                    "--to=latex",
+                    "--standalone",
+                    "--metadata", "geometry:margin=2.5cm",
+                    "-o", str(tex_path)
+                ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                if tex_path.exists():
+                    with open(tex_path, "r", encoding="utf-8") as f:
+                        latex_content = f.read()
+            except Exception:
+                latex_content = None
 
-        generator = IRDPLaTeXGenerator()
-        generator.metadata = metadata if isinstance(metadata, DissertationMetadata) else DissertationMetadata(**metadata.__dict__)
-        latex_content = generator.generate_complete_document(chapters)
+        if latex_content is None:
+            # Fallback to existing parser + generator
+            parser = WordDocumentParser(str(src_path))
+            metadata = parser.extract_metadata()
+            chapters = parser.extract_chapters()
+            generator = IRDPLaTeXGenerator()
+            generator.metadata = metadata if isinstance(metadata, DissertationMetadata) else DissertationMetadata(**metadata.__dict__)
+            latex_content = generator.generate_complete_document(chapters)
 
         tex_path = output_dir / "dissertation.tex"
         with open(tex_path, "w", encoding="utf-8") as f:
             f.write(latex_content)
+
+        # Assist mode (optional, Gemini fixes on flagged content) - placeholder hook
+        if mode == "assist" and os.getenv("GEMINI_API_KEY"):
+            # For now, keep deterministic output; future: patch equations/tables/captions selectively
+            pass
 
         # Decide on actual output based on environment capabilities
         actual_output = output
@@ -72,7 +103,7 @@ async def upload_and_process(
             # If pdflatex is unavailable or compilation fails, fall back to TEX
             try:
                 import shutil as _shutil
-                if _shutil.which("pdflatex") is None:
+                if _shutil.which("tectonic") is None and _shutil.which("pdflatex") is None:
                     actual_output = "tex"
                 else:
                     _compile_latex_to_pdf(output_dir, tex_path.name)
