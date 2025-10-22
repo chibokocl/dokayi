@@ -64,43 +64,82 @@ class IRDPLaTeXGenerator:
 \usepackage{fancyhdr}
 \usepackage{titlesec}
 \usepackage{tocloft}
+\usepackage{enumitem}
+\usepackage{etoolbox}
 
 % IRDP specific formatting
 \renewcommand{\rmdefault}{ptm} % Times font
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{6pt}
 
-% Chapter formatting
+% Smart formatting for lists
+\setlist[itemize]{leftmargin=2em, itemsep=0.5em}
+\setlist[enumerate]{leftmargin=2em, itemsep=0.5em}
+
+% Chapter formatting - proper font and spacing
 \titleformat{\chapter}[display]
-{\normalfont\bfseries\centering}
+{\normalfont\bfseries\centering\fontsize{16pt}{20pt}\selectfont}
 {\MakeUppercase{\chaptertitlename} \thechapter}
 {0pt}
 {\MakeUppercase}
 
-% Section formatting
+% Section formatting - proper hierarchy
 \titleformat{\section}
-{\normalfont\bfseries}
+{\normalfont\bfseries\fontsize{14pt}{18pt}\selectfont}
 {\thesection}
 {1em}
 {}
 
 \titleformat{\subsection}
-{\normalfont\bfseries}
+{\normalfont\bfseries\fontsize{12pt}{16pt}\selectfont}
 {\thesubsection}
 {1em}
 {}
 
-% Page numbering
-\pagestyle{plain}
-\fancyhf{}
-\fancyfoot[C]{\thepage}
+\titleformat{\subsubsection}
+{\normalfont\bfseries\fontsize{12pt}{16pt}\selectfont}
+{\thesubsubsection}
+{1em}
+{}
 
-% Table and figure captions
-\captionsetup[table]{labelsep=period, justification=centering}
-\captionsetup[figure]{labelsep=period, justification=centering}
+% Page numbering - different styles for different sections
+\fancypagestyle{preliminary}{
+    \fancyhf{}
+    \fancyfoot[C]{\thepage}
+    \renewcommand{\headrulewidth}{0pt}
+}
 
-% Bibliography style
+\fancypagestyle{main}{
+    \fancyhf{}
+    \fancyfoot[C]{\thepage}
+    \renewcommand{\headrulewidth}{0pt}
+}
+
+% Table and figure captions with proper formatting
+\captionsetup[table]{
+    labelsep=period, 
+    justification=centering,
+    font=small,
+    labelfont=bf
+}
+\captionsetup[figure]{
+    labelsep=period, 
+    justification=centering,
+    font=small,
+    labelfont=bf
+}
+
+% List of tables and figures formatting
+\renewcommand{\listtablename}{LIST OF TABLES}
+\renewcommand{\listfigurename}{LIST OF FIGURES}
+
+% Custom table and figure numbering
+\renewcommand{\thetable}{\arabic{table}}
+\renewcommand{\thefigure}{\arabic{figure}}
+
+% Bibliography style - APA with proper formatting
 \bibliographystyle{apa}
+\setlength{\bibsep}{0.5em}
 
 % Hyperref setup
 \hypersetup{
@@ -108,8 +147,14 @@ class IRDPLaTeXGenerator:
     linkcolor=black,
     filecolor=black,      
     urlcolor=black,
-    citecolor=black
+    citecolor=black,
+    pdfborder={0 0 0}
 }
+
+% Custom commands for consistent formatting
+\newcommand{\irdpchapter}[1]{\clearpage\chapter{#1}}
+\newcommand{\irdpsection}[1]{\section{#1}}
+\newcommand{\irdpsubsection}[1]{\subsection{#1}}
 
 """
 
@@ -171,6 +216,7 @@ TANZANIA
 % Set Roman numeral page numbering for preliminaries
 \pagenumbering{{roman}}
 \setcounter{{page}}{{2}}
+\pagestyle{{preliminary}}
 
 % ABSTRACT
 \chapter*{{ABSTRACT}}
@@ -252,6 +298,7 @@ Date: \dotfill
 % Start Arabic numbering for main content
 \pagenumbering{{arabic}}
 \setcounter{{page}}{{1}}
+\pagestyle{{main}}
 """
 
     def generate_main_content(self, chapters: List[Dict]) -> str:
@@ -260,7 +307,7 @@ Date: \dotfill
         
         for i, chapter in enumerate(chapters, 1):
             content += f"""
-\\chapter{{{chapter.get('title', f'Chapter {i}').upper()}}}
+\\irdpchapter{{{chapter.get('title', f'Chapter {i}').upper()}}}
 
 {chapter.get('content', '')}
 
@@ -270,14 +317,32 @@ Date: \dotfill
     def generate_references(self) -> str:
         """Generate references section"""
         return r"""
+\clearpage
 \chapter*{REFERENCES}
 \addcontentsline{toc}{chapter}{REFERENCES}
+
+% References formatting
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.5em}
 
 % TODO: Insert references here
 % References should be in alphabetical order following IRDP citation style
 % At least 40% should be journal articles published within the last 5 years
 
 \bibliography{references}
+
+% If no bibliography file exists, provide template
+\ifx\bibliography\undefined
+\begin{thebibliography}{99}
+
+\bibitem{example2023}
+Author, A. (2023). Example Article Title. \textit{Journal Name}, 1(1), 1--10.
+
+\bibitem{example2022}
+Author, B. (2022). \textit{Example Book Title}. Publisher Name.
+
+\end{thebibliography}
+\fi
 
 """
 

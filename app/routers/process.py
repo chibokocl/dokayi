@@ -71,11 +71,28 @@ async def upload_and_process(
                     "--to=latex",
                     "--standalone",
                     "--metadata", "geometry:margin=2.5cm",
+                    "--variable", "documentclass=report",
+                    "--variable", "classoption=12pt,a4paper,oneside",
+                    "--variable", "tables=true",
+                    "--variable", "figures=true",
+                    "--variable", "listings=true",
+                    "--citeproc",
                     "-o", str(tex_path)
                 ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 if tex_path.exists():
                     with open(tex_path, "r", encoding="utf-8") as f:
                         latex_content = f.read()
+                    # Add page breaks before chapters in Pandoc output and enhance formatting
+                    import re
+                    latex_content = re.sub(r'\\chapter\{', r'\\clearpage\n\\chapter{', latex_content)
+                    
+                    # Ensure proper table and figure formatting
+                    latex_content = re.sub(r'\\begin\{table\}', r'\\begin{table}[H]\n\\centering', latex_content)
+                    latex_content = re.sub(r'\\begin\{figure\}', r'\\begin{figure}[H]\n\\centering', latex_content)
+                    
+                    # Add list of tables and figures if not present
+                    if '\\listoftables' not in latex_content:
+                        latex_content = re.sub(r'(\\tableofcontents)', r'\\1\n\\newpage\n\\listoftables\n\\newpage\n\\listoffigures', latex_content)
             except Exception:
                 latex_content = None
 
